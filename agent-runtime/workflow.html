@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工作流 · 贾维斯</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#20342f;font:14px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}a,button,select{font:inherit;color:#106b59;text-decoration:none;cursor:pointer}button,select{background:white;border:1px solid #dce5df;border-radius:9px;padding:7px 12px}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{background:#fff;border-bottom:1px solid #dde5df;padding:16px max(5vw,20px)}header b{font-size:17px}header a{background:#106b59;color:white;padding:7px 15px;border-radius:9px}.fill{flex:1}main{width:min(1200px,92%);margin:36px auto}small,#sub{color:#687e76;font-size:13px}h1{font-size:25px;line-height:1.4;margin:7px 0 20px;overflow-wrap:anywhere}h2{margin:0;font-size:18px}#track{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:22px 0}#track button{text-align:left;padding:14px;color:#76827d}#track b,#track small{display:block}#track b{font-size:15px;margin:6px 0}#track .selected{border-color:#167461;background:#e5f3ed;color:#105948}#track .done{color:#176451}#track button:hover{border-color:#167461}.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:18px}article,aside{background:white;border:1px solid #dfe5df;border-radius:16px;padding:24px;min-width:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.95 inherit;font-family:inherit;line-height:1.95;margin:22px 0}#log p{border-top:1px solid #edf0eb;padding:12px 0;margin:0;overflow-wrap:anywhere}#log small{display:block}#note{color:#845913}#versions{max-width:100%}#diff{border-top:1px solid #dee7e1}del,ins{display:block;text-decoration:none;padding:3px 7px}del{background:#fff0ed;color:#984833}ins{background:#e7f6ee;color:#126148}summary{cursor:pointer;color:#106b59}#state{background:#e0eee7;color:#11654e;border-radius:18px;padding:4px 13px}#sources{overflow-wrap:anywhere}#sources p{white-space:pre-wrap}#links{display:flex;gap:14px}@media(max-width:780px){.layout{grid-template-columns:1fr}main{margin:20px auto}article,aside{padding:16px}#track{grid-template-columns:repeat(2,1fr)}header small{display:none}h1{font-size:21px}}
+</style>
+<header><b>贾维斯　/　工作流</b><small>只读看板</small><span class="fill"></span><a id="back">返回原对话 ↗</a></header>
+<main><div class="row"><span class="fill" id="sub">正在同步…</span><span id="state"></span></div><h1 id="title"></h1><div id="track"></div>
+<div class="layout"><article><div class="row"><h2 id="stage" class="fill"></h2><select id="versions" aria-label="选择版本"></select></div><p id="note"></p><div class="row"><div id="links" class="fill"></div><button id="compare" hidden>对比上一版</button></div><pre id="body"></pre><pre id="diff" hidden></pre><details id="sources"><summary>本版证据与出处</summary><div id="refs"></div></details></article><aside><h2>执行与决策记录</h2><p><small>确认、修改和返工请回到原对话。</small></p><div id="log"></div></aside></div></main>
+<script>
+const $=id=>document.getElementById(id),t=new URLSearchParams(location.search).get('thread'),url='conversations?thread='+encodeURIComponent(t)
+$('back').href='./#'+encodeURIComponent(t)
+let w,stage,version,blob,follow=true
+const status={running:'执行中',review:'待确认',need_source:'等待补充',failed:'失败',blocked:'未通过',completed:'已完成',cancelled:'已取消',pending:'排队中'}
+function add(p,k,v){let el=document.createElement(k);el.textContent=v;p.append(el);return el}
+function show(){
+ let list=w.versions.filter(v=>v.stage===stage).reverse(),v=list.find(v=>v.id===version)||list.find(v=>v.id===w.active[stage])||list[0]
+ $('track').replaceChildren()
+ w.steps.forEach((k,n)=>{
+ let b=add($('track'),'button','0'+(n+1)),h=w.versions.some(v=>v.stage===k)
+ b.className=k===stage?'selected':n<w.pos?'done':''
+ add(b,'b',w.labels[k]);add(b,'small',n===w.pos?$('state').textContent:n<w.pos?'已确认':h?'待更新':'未开始')
+ b.onclick=()=>{follow=false;stage=k;version=null;show()}
+ })
+ $('stage').textContent=w.labels[stage]
+ let sel=$('versions');sel.replaceChildren();sel.hidden=!v
+ for(let r of list)add(sel,'option','v'+r.version+(w.active[stage]===r.id?' · 当前':' · 历史')).value=r.id
+ sel.onchange=()=>{follow=false;version=sel.value;show()}
+ $('body').textContent=v?.result||v?.error||(v?status[v.status]:'本阶段还没有产物。')
+ $('links').replaceChildren();$('diff').hidden=true;$('body').hidden=false;$('compare').hidden=true;$('sources').hidden=true;$('note').textContent=''
+ if(!v)return
+ sel.value=v.id
+ $('note').textContent=(w.active[stage]!==v.id?'历史版本 · ':'')+(v.note||'')+'  '+new Date(v.created*1000).toLocaleString()
+ let prev=list[list.indexOf(v)+1]
+ if(v.result){
+ if(blob)URL.revokeObjectURL(blob)
+ blob=URL.createObjectURL(new Blob([v.result],{type:'text/markdown;charset=utf-8'}))
+ let a=add($('links'),'a','下载 Markdown');a.href=blob;a.download=stage+'-v'+v.version+'.md'
+ if(['delivery','opinion'].includes(stage)&&v.status==='review')add($('links'),'a','下载 Word').href='word?thread='+encodeURIComponent(t)+'&id='+v.id
+ if(prev?.result){
+ let b=$('compare');b.hidden=false;b.textContent='对比上一版'
+ b.onclick=()=>{
+ let x=$('diff');x.hidden=!x.hidden;$('body').hidden=!x.hidden;b.textContent=x.hidden?'对比上一版':'查看原文';x.replaceChildren()
+ let a=prev.result.split('\n'),z=v.result.split('\n')
+ add(x,'b','v'+prev.version+' → v'+v.version+' · 按行显示删减和新增')
+ for(let l of a)if(!z.includes(l))add(x,'del','− '+l)
+ for(let l of z)if(!a.includes(l))add(x,'ins','+ '+l)
+ if(x.children.length===1)add(x,'p',v.result===prev.result?'正文一致':'行序或重复行有变化')
+ }
+ }}
+ let refs=$('refs');refs.replaceChildren()
+ for(let e of v.evidence||[]){let a=add(refs,e.asset&&e.run?'a':'b','['+e.ref+'] '+e.title+(e.run?' · 第 '+e.page+' 页':''));if(e.run){a.href='../cang/pdf?id='+encodeURIComponent(e.asset)+'#page='+e.page;a.target='_blank';a.rel='noopener'}add(refs,'p',e.quote)}
+ $('sources').hidden=!refs.children.length
+}
+async function sync(){
+ try{let r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error();let d=await r.json()
+ if(!d.workflow){$('sub').textContent='未找到对应的工作流';return}
+ if(!w||w.rev!==d.workflow.rev){
+ w=d.workflow;if(follow)stage=w.steps[w.pos]
+ $('sub').textContent=(w.kind==='article'?'传播观点':'完整文章')+'　/　'+(w.pos+1)+' 个阶段已启动，共 '+w.steps.length+' 个阶段'
+ $('title').textContent=w.brief.slice(0,120)||'等待写作需求'
+ $('state').textContent=w.paused?'已暂停':w.proposal?'待决策':status[w.status]
+ $('log').replaceChildren()
+ let log=d.items.filter(r=>r.intent==='workflow').map(r=>({time:r.created,text:r.message.startsWith('恢复版本 ')?r.result:r.message+' · '+r.result}))
+ for(let v of w.versions)log.push({time:v.created,text:w.labels[v.stage]+' v'+v.version+' · '+(v.status==='review'?'已生成':status[v.status])})
+ for(let e of log.sort((a,b)=>b.time-a.time)){let p=add($('log'),'p',e.text);add(p,'small',new Date(e.time*1000).toLocaleString())}
+ show()}
+ }catch(e){$('sub').textContent='同步失败，正在重试';w=null}
+ setTimeout(sync,4000)
+}
+sync()
+</script></html>
