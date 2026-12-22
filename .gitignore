@@ -1,45 +1,31 @@
-# macOS
 .DS_Store
-
-# Python
+.env
+.env.*
+!.env.example
+*.env
+*.key
+*.pem
+*.p12
+*.sqlite*
+*.db*
+*.log
+*.jsonl
+*.joblib
+*.npy
+*.npz
+*.pdf
+*.docx
+*.xlsx
+*.pptx
+*.zip
+*.tar*
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# Virtual environments
 .venv/
 venv/
-ENV/
-env/
-
-# IDEs
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-
-# Logs
-*.log
-
-# Draw.io backups
-*.drawio.bkp
+node_modules/
+backups/
+uploads/
+data/
+deliverables/
+secrets/

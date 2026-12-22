@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>藏经阁v2 · 文献审核</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#1e3534;font:15px/1.7 system-ui}header{background:#103d39;color:white;padding:18px 4%;display:flex;align-items:center;gap:22px}strong{font-size:21px}main{display:grid;grid-template-columns:30% 1fr;max-width:1480px;margin:auto}aside,article{padding:24px;min-width:0}aside{background:white;height:calc(100vh - 72px);overflow:auto;position:sticky;top:0}input,select,textarea,button,a{font:inherit;border:1px solid #ccd7d2;border-radius:7px;padding:8px 12px;background:white;color:inherit;max-width:100%}input,textarea,select{width:100%;margin:4px 0}a,button{cursor:pointer;text-decoration:none}button:hover,a:hover,.active{background:#e1f1eb}nav button{display:block;width:100%;border:none;border-bottom:1px solid #edf0ed;text-align:left;padding:14px 10px}small{display:block;color:#627872}section{background:white;padding:20px;margin:16px 0;border-radius:12px;border:1px solid #e0e7e4;overflow-wrap:anywhere}h2{line-height:1.4}h3{margin:6px 0}blockquote{margin:12px 0;padding:14px;background:#f4f7f5;border-left:3px solid #538878}b{color:#147461}.warn{color:#ae520f}form{display:grid;grid-template-columns:1fr 1fr;gap:7px}textarea,form button{grid-column:1/-1}form button{background:#146557;color:white}form button:hover{background:#103d39}#summary{font-size:13px} @media(max-width:760px){main{display:block}aside{height:280px;position:static}article{padding:14px}}
+</style>
+<header><strong>藏经阁v2</strong> 文献审核 <span id="summary"></span></header>
+<main><aside><input id="q" type="search" placeholder="搜索文献标题"><select id="filter"><option value="all">全部文献</option><option value="done">已提取证据</option><option value="pending">未提取证据</option></select><nav></nav></aside><article>正在读取文献…</article></main>
+<script>
+const $=s=>document.querySelector(s), article=$('article')
+function add(p,t,v,cls=''){let e=document.createElement(t);e.textContent=v??'';e.className=cls;p.append(e);return e}
+async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error('请求失败 '+r.status);return r.json()}
+let docs=[],chosen,dirty=false
+function list(){
+ const nav=$('nav');nav.replaceChildren()
+ for(const d of docs.filter(d=>d.title.toLowerCase().includes($('#q').value.toLowerCase())&&($('#filter').value==='all'||!!d.run===($('#filter').value==='done')))){
+ const b=add(nav,'button',d.title,d.id===chosen?'active':'')
+ add(b,'small',d.pages+' 页 · '+(d.run?'已提取证据':d.status==='needs_ocr'?'待 OCR':'未提取证据'))
+ b.onclick=()=>openDoc(d.id)}
+ if(!nav.children.length)add(nav,'p','没有匹配的文献')
+}
+function pdf(p,id,n){let a=add(p,'a',n?'核对原文 · 第 '+n+' 页':'打开原始 PDF');a.href='pdf?id='+encodeURIComponent(id)+'#page='+(n||1);a.target='_blank';a.rel='noopener'}
+async function openDoc(id){
+ if(dirty&&!confirm('还有未保存的审核意见，确定切换？'))return
+ dirty=false;chosen=id;list();article.textContent='读取中…'
+ const d=await api('detail?id='+encodeURIComponent(id));if(id!==chosen)return
+ article.replaceChildren();add(article,'h2',d.title);pdf(article,id)
+ let panel=add(article,'section')
+ add(panel,'h3',d.data?'结构化提取 · 待人工核验':'文献索引')
+ const labels={type:'类型',title:'原文标题',population:'人群',intervention:'干预',comparison:'对照',endpoints:'终点',tags:'关键词',limitations:'局限性',type_hint:'类型提示',excerpt:'代表性片段',doi_candidates:'候选 DOI'}
+ for(const [k,v] of Object.entries(d.data||d.metadata)){
+ if(!labels[k]||!v||!v.length)continue
+ add(panel,'small',labels[k]);add(panel,'div',Array.isArray(v)?v.join(' · '):v)}
+ if(!d.data){add(panel,'p','该文献尚无大模型提取结果。');return}
+ add(article,'h2','证据核对');add(article,'small','匹配只说明文字位置。请核对原页中的人群、数据、单位和适用条件。')
+ d.data.evidence.forEach((e,i)=>{
+ const s=add(article,'section')
+ add(s,'b',e.kind+' · '+({exact:'逐字匹配',spacing:'仅空白不同',review:'未匹配，需人工核对'}[e.state]),e.state==='review'?'warn':'')
+ add(s,'h3',e.claim);add(s,'blockquote',e.quote)
+ if(e.state!=='exact'&&e.snippet){add(s,'small',e.state==='review'?'同页相似片段，仅辅助定位':'原文片段');add(s,'p',e.snippet)}
+ pdf(s,id,e.page)
+ const msg=add(s,'p',e.decision?e.decision+' · '+e.reviewer+' · '+e.note:'尚未审核')
+ const f=add(s,'form'),who=add(f,'input'),sel=add(f,'select'),note=add(f,'textarea'),btn=add(f,'button','保存审核意见')
+ who.placeholder='审核人';note.placeholder='核对结果或纠错说明';who.required=note.required=true
+ for(const v of ['待复核','通过','退回'])add(sel,'option',v)
+ f.oninput=()=>{dirty=true;f.dataset.dirty='1'}
+ f.onsubmit=async ev=>{ev.preventDefault();btn.disabled=true
+ try{await api('review',{method:'POST',headers:{'Content-Type':'application/json','X-Review':'1'},body:JSON.stringify({run:d.run,ordinal:i,reviewer:who.value,decision:sel.value,note:note.value})})
+ msg.textContent=sel.value+' · '+who.value+' · '+note.value;delete f.dataset.dirty;dirty=!!$('form[data-dirty]');btn.textContent='已保存'}catch(err){msg.textContent=err.message}finally{btn.disabled=false}}
+ })
+}
+$('#q').oninput=$('#filter').onchange=list
+api('docs').then(ds=>{docs=ds;$('#summary').textContent=ds.length+' 篇 · 已提取 '+ds.filter(d=>d.run).length+' 篇';return openDoc(ds[0].id)}).catch(e=>article.textContent=e.message)
+</script></html>
